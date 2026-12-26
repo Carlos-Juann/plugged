@@ -5,7 +5,7 @@
 
 use crate::Speed;
 use crate::dropout::DropoutLog;
-use crate::model::{Limit, Snapshot};
+use crate::model::{Bus, Device, Limit, Snapshot};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -59,6 +59,46 @@ pub struct Issue {
     pub title: String,
     /// What to try, for the detail panel.
     pub advice: String,
+}
+
+/// An issue as text to paste into a search engine or an AI: what's wrong,
+/// what to try, and the IDs that identify the hardware. Names the user gave
+/// (a rename, "Sam's AirPods") are swapped for the model, and only IDs that
+/// can't hold a serial or a Bluetooth address are included (AGENTS.md §3).
+pub fn copy_text(issue: &Issue, device: Option<&Device>) -> String {
+    let mut title = issue.title.clone();
+    let mut id = None;
+    if let Some(d) = device {
+        let model = if d.bus == Bus::Bluetooth {
+            &d.search_query
+        } else {
+            // A renamed device keeps its own name as "Model".
+            d.extra
+                .iter()
+                .find(|(k, _)| k == "Model")
+                .map_or(&d.name, |(_, v)| v)
+        };
+        if let Some(rest) = issue.title.strip_prefix(d.name.as_str()) {
+            title = format!("{model}{rest}");
+        }
+        id = d
+            .raw
+            .iter()
+            .find(|(k, v)| {
+                k == "Hardware ID"
+                    && ["PCI\\", "USB\\", "HDAUDIO\\", "ACPI\\"]
+                        .iter()
+                        .any(|bus| v.starts_with(bus))
+            })
+            .map(|(_, v)| format!("Hardware ID: {v}"))
+            .or_else(|| (d.search_query != *model).then(|| format!("Device: {}", d.search_query)));
+    }
+    let mut out = format!("{title}\n{}", issue.advice);
+    if let Some(id) = id {
+        out.push('\n');
+        out.push_str(&id);
+    }
+    out
 }
 
 /// "5 of 10 Gbps", "PCIe 3.0 x4 instead of PCIe 4.0 x4".
@@ -159,7 +199,7 @@ pub fn issues(snap: &Snapshot, dropouts: &DropoutLog, today: u64) -> Vec<Issue> 
 mod tests {
     use super::*;
     use crate::dropout::Dropout;
-    use crate::model::{Bus, Device, Kind};
+    use crate::model::Kind;
 
     #[test]
     fn monitor_below_its_best_refresh_rate() {
@@ -186,6 +226,44 @@ mod tests {
             ..Default::default()
         };
         assert!(issues(&snap, &DropoutLog::default(), 0).is_empty());
+    }
+
+    #[test]
+    fn copied_text_names_the_model_and_no_private_ids() {
+        let issue = |d: &Device| Issue {
+            device: d.id.clone(),
+            kind: IssueKind::Speed,
+            severity: Severity::Warn,
+            title: format!("{} runs at 5 of 10 Gbps", d.name),
+            advice: "Try a faster port.".into(),
+        };
+        // Renamed by the user: the model is copied, not their name for it.
+        let mut ssd = Device::new("ssd", "Sam's backup", Kind::Storage, Bus::Usb);
+        ssd.extra.push(("Model".into(), "Samsung T7".into()));
+        ssd.search_query = "Samsung T7 USB VID_04E8 PID_4001".into();
+        assert_eq!(
+            copy_text(&issue(&ssd), Some(&ssd)),
+            "Samsung T7 runs at 5 of 10 Gbps\nTry a faster port.\nDevice: Samsung T7 USB VID_04E8 PID_4001"
+        );
+        ssd.raw
+            .push(("Hardware ID".into(), "USB\\VID_04E8&PID_4001".into()));
+        assert!(
+            copy_text(&issue(&ssd), Some(&ssd)).ends_with("\nHardware ID: USB\\VID_04E8&PID_4001")
+        );
+        // Bluetooth: no owner's name, and no address from the hardware ID.
+        let mut pods = Device::new("bt", "Sam's AirPods", Kind::Headphones, Bus::Bluetooth);
+        pods.search_query = "AirPods Pro".into();
+        pods.raw
+            .push(("Hardware ID".into(), "BTHENUM\\Dev_A1B2C3D4E5F6".into()));
+        assert_eq!(
+            copy_text(&issue(&pods), Some(&pods)),
+            "AirPods Pro runs at 5 of 10 Gbps\nTry a faster port."
+        );
+        // The device is gone by now: the message as shown.
+        assert_eq!(
+            copy_text(&issue(&pods), None),
+            "Sam's AirPods runs at 5 of 10 Gbps\nTry a faster port."
+        );
     }
 
     #[test]

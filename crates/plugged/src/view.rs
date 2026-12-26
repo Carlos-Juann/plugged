@@ -329,6 +329,8 @@ pub struct Main {
     mcp_live: std::cell::RefCell<Option<(std::time::Instant, Vec<String>)>>,
     engine: usize,
     engines_open: bool,
+    /// The Issues list's right-click menu: where it opened, and for which issue.
+    issue_menu: Option<(gpui::Point<gpui::Pixels>, Issue)>,
     /// The filter dropdown is open.
     filter_open: bool,
     /// "Copied" shows on Copy ID for a moment.
@@ -652,6 +654,7 @@ impl Main {
             export_open: false,
             export_note: None,
             engines_open: false,
+            issue_menu: None,
             filter_open: std::env::var("PLUGGED_FILTER_OPEN").is_ok(),
             more_open: false,
             views_open: false,
@@ -1414,6 +1417,10 @@ impl Render for Main {
             self.nav_forward.clear();
             self.nav_seen = self.tab;
         }
+        // The issue menu doesn't outlive its list or show over a sheet.
+        if self.tab != Tab::Issues || self.settings_open || self.palette_open {
+            self.issue_menu = None;
+        }
         // Remember the connection tab, so Issues, Log, Leftovers and Fleet
         // can return to it.
         if matches!(self.tab, Tab::All | Tab::Bus(_)) {
@@ -1522,6 +1529,10 @@ impl Render for Main {
                 cx.listener(|this, _: &ToggleTheme, window, cx| this.toggle_theme(window, cx)),
             )
             .on_action(cx.listener(|this, _: &ClearSelection, _, cx| {
+                if this.issue_menu.take().is_some() {
+                    cx.notify();
+                    return;
+                }
                 if this.more_open || this.views_open {
                     this.more_open = false;
                     this.views_open = false;
@@ -3635,7 +3646,9 @@ impl Main {
             };
             any = true;
             let on = self.selected.as_deref() == Some(issue.device.as_str());
+            let menu_on = self.issue_menu.as_ref().is_some_and(|(_, i)| i == issue);
             let id = issue.device.clone();
+            let for_menu = issue.clone();
             list = list.child(
                 div()
                     .id(("issue", i))
@@ -3648,9 +3661,17 @@ impl Main {
                     .border_color(t.line)
                     .cursor_pointer()
                     .when(on, |e| e.bg(t.sel_bg))
+                    .when(!on && menu_on, |e| e.bg(t.hover))
                     .when(!on, |e| e.hover(|e| e.bg(t.hover)))
                     .on_click(
                         cx.listener(move |this, _: &ClickEvent, _, cx| this.select(id.clone(), cx)),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                            this.issue_menu = Some((e.position, for_menu.clone()));
+                            cx.notify();
+                        }),
                     )
                     .child(ico(issue.kind.icon(), 14.0, fg))
                     .child(line_w(issue.title.clone(), text_room * 0.45))
@@ -3677,7 +3698,62 @@ impl Main {
                     .child("No issues match the find box or filters."),
             );
         }
+        if let Some((at, issue)) = &self.issue_menu {
+            list = list.child(self.issue_menu(t, *at, issue, cx));
+        }
         list.into_any_element()
+    }
+
+    /// Right-click on an issue: copy its message, ready to paste into a
+    /// search engine or an AI.
+    fn issue_menu(
+        &self,
+        t: &Theme,
+        at: gpui::Point<gpui::Pixels>,
+        issue: &Issue,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let issue = issue.clone();
+        let menu = div()
+            .id("issue-menu")
+            .w(px(180.0))
+            .p(px(4.0))
+            .flex()
+            .flex_col()
+            .rounded(px(10.0))
+            .bg(t.menu)
+            .border_1()
+            .border_color(t.menu_edge)
+            .shadow(t.float())
+            .occlude()
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.issue_menu = None;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .id("issue-copy")
+                    .h(px(28.0))
+                    .px(px(8.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .rounded(px(6.0))
+                    .cursor_pointer()
+                    .hover(|e| e.bg(t.hover))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        let device = this.snap.as_ref().and_then(|s| s.device(&issue.device));
+                        let text = plugged_core::issues::copy_text(&issue, device);
+                        cx.write_to_clipboard(ClipboardItem::new_string(text));
+                        this.issue_menu = None;
+                        cx.notify();
+                    }))
+                    .child(ico("copy", 16.0, t.muted))
+                    .child("Copy message"),
+            );
+        gpui::deferred(gpui::anchored().position(at).snap_to_window().child(menu))
+            .with_priority(1)
+            .into_any_element()
     }
 
     /// The detail panel: a fixed frame whose content settles in when the

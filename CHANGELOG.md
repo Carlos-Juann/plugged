@@ -4,6 +4,9 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- **Copy an issue**: right-click a line in the Issues tab and choose **Copy message** to copy what's wrong, what to try and the hardware ID, ready to paste into a search engine or an AI. It uses the device's model, not a name you gave it, and never a serial number.
+
 ## [0.9.2] - 2026-12-22
 
 ### Fixed
