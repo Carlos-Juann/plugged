@@ -4,6 +4,9 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- **Copy an issue** (issue #3): right-click a line in the Issues list to copy its message, alone or with the advice, to paste into a search engine or an AI chat.
+
 ## [0.9.2] - 2026-12-22
 
 ### Fixed

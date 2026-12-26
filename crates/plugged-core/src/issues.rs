@@ -61,6 +61,13 @@ pub struct Issue {
     pub advice: String,
 }
 
+impl Issue {
+    /// The message and what to try, as plain text to paste elsewhere.
+    pub fn details(&self) -> String {
+        format!("{}\n{}", self.title, self.advice)
+    }
+}
+
 /// "5 of 10 Gbps", "PCIe 3.0 x4 instead of PCIe 4.0 x4".
 pub fn ratio(r: Speed, c: Speed) -> String {
     match (r, c) {
@@ -204,6 +211,10 @@ mod tests {
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].kind, IssueKind::Driver);
         assert_eq!(list[1].title, "Tripto++ Ultra (M:) runs at 5 of 10 Gbps");
+        assert_eq!(
+            list[1].details(),
+            "Tripto++ Ultra (M:) runs at 5 of 10 Gbps\nThe port or slot is the limit. Try a faster one."
+        );
     }
 
     #[test]

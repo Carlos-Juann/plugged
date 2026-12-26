@@ -366,6 +366,8 @@ pub struct Main {
     export_open: bool,
     /// "Saved …" or why a save failed, shown in the status bar for a moment.
     export_note: Option<String>,
+    /// The Issues list's right-click menu: where it opened, and for which issue.
+    issue_menu: Option<(gpui::Point<gpui::Pixels>, Issue)>,
     /// The title bar's More menu (connection tabs that don't fit) is open.
     more_open: bool,
     /// The find row's ⋯ menu: views that don't fit beside the find box.
@@ -650,6 +652,7 @@ impl Main {
             ejecting: None,
             eject_note: None,
             export_open: false,
+            issue_menu: None,
             export_note: None,
             engines_open: false,
             filter_open: std::env::var("PLUGGED_FILTER_OPEN").is_ok(),
@@ -1192,24 +1195,25 @@ fn line_w(text: impl Into<SharedString>, w: f32) -> gpui::Stateful<gpui::Div> {
         (w as u32).hash(&mut h);
         h.finish()
     };
-    let el = div()
-        .id(SharedString::from(format!("line-{id:x}")))
-        .w(px(w))
-        .flex_none()
-        .overflow_hidden()
-        .child(
-            div()
-                .w(px(w))
-                .whitespace_nowrap()
-                .truncate()
-                .child(text.clone()),
-        );
+    let el = cut_w(text.clone(), w).id(SharedString::from(format!("line-{id:x}")));
     // Text that may not fit shows in full on hover (estimated generously:
     // a tooltip on text that just fits does no harm).
     match TIP_THEME.with(|c| c.borrow().clone()) {
         Some(t) if text_w(&text, 13.0, false) > w => el.tooltip(tip(&t, text)),
         _ => el,
     }
+}
+
+/// One line of text cut to `w` px, without a tooltip.
+fn cut_w(text: impl Into<SharedString>, w: f32) -> gpui::Div {
+    let w = w.max(8.0);
+    div().w(px(w)).flex_none().overflow_hidden().child(
+        div()
+            .w(px(w))
+            .whitespace_nowrap()
+            .truncate()
+            .child(text.into()),
+    )
 }
 
 thread_local! {
@@ -1428,6 +1432,10 @@ impl Render for Main {
         } else if self.leftovers.is_some() {
             self.leftovers = None;
         }
+        // The Issues list's right-click menu goes with the list.
+        if self.tab != Tab::Issues || self.view == ViewMode::Board {
+            self.issue_menu = None;
+        }
         // The Fleet tab reads its folder when it shows.
         if self.tab == Tab::Fleet && self.fleet.is_none() && !self.fleet_loading {
             self.load_fleet(cx);
@@ -1522,6 +1530,10 @@ impl Render for Main {
                 cx.listener(|this, _: &ToggleTheme, window, cx| this.toggle_theme(window, cx)),
             )
             .on_action(cx.listener(|this, _: &ClearSelection, _, cx| {
+                if this.issue_menu.take().is_some() {
+                    cx.notify();
+                    return;
+                }
                 if this.more_open || this.views_open {
                     this.more_open = false;
                     this.views_open = false;
@@ -3622,6 +3634,14 @@ impl Main {
             .filter(|_| self.narrowed())
             .map(|s| self.filtered_snapshot(s));
         let text_room = self.list_w - 28.0 - 16.0 - 34.0 - 80.0 - 10.0;
+        // While the right-click menu is open, no tooltips: they'd cover it.
+        let cell = |text: &str, w: f32| {
+            if self.issue_menu.is_some() {
+                cut_w(text.to_string(), w)
+            } else {
+                div().flex_none().child(line_w(text.to_string(), w))
+            }
+        };
         let mut any = false;
         for (i, issue) in self.issues.iter().enumerate().filter(|(_, issue)| {
             shown
@@ -3636,6 +3656,8 @@ impl Main {
             any = true;
             let on = self.selected.as_deref() == Some(issue.device.as_str());
             let id = issue.device.clone();
+            let menu_on = self.issue_menu.as_ref().is_some_and(|(_, m)| m == issue);
+            let menu_issue = issue.clone();
             list = list.child(
                 div()
                     .id(("issue", i))
@@ -3649,14 +3671,23 @@ impl Main {
                     .cursor_pointer()
                     .when(on, |e| e.bg(t.sel_bg))
                     .when(!on, |e| e.hover(|e| e.bg(t.hover)))
+                    // The row its right-click menu is open for.
+                    .when(!on && menu_on, |e| e.bg(t.hover))
                     .on_click(
                         cx.listener(move |this, _: &ClickEvent, _, cx| this.select(id.clone(), cx)),
                     )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                            this.issue_menu = Some((e.position, menu_issue.clone()));
+                            cx.notify();
+                        }),
+                    )
                     .child(ico(issue.kind.icon(), 14.0, fg))
-                    .child(line_w(issue.title.clone(), text_room * 0.45))
+                    .child(cell(&issue.title, text_room * 0.45))
                     // What to try, beside the title (SPECIFICATION.md F04).
                     .child(
-                        line_w(issue.advice.clone(), text_room * 0.55)
+                        cell(&issue.advice, text_room * 0.55)
                             .text_size(px(11.5))
                             .text_color(t.muted),
                     )
@@ -3677,7 +3708,69 @@ impl Main {
                     .child("No issues match the find box or filters."),
             );
         }
+        if let Some((at, issue)) = &self.issue_menu {
+            list = list.child(self.issue_menu(t, *at, issue, cx));
+        }
         list.into_any_element()
+    }
+
+    /// An issue's right-click menu: copy its message, alone (to search for)
+    /// or with what to try.
+    fn issue_menu(
+        &self,
+        t: &Theme,
+        at: gpui::Point<gpui::Pixels>,
+        issue: &Issue,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut menu = div()
+            .id("issue-menu")
+            .w(px(190.0))
+            .p(px(4.0))
+            .flex()
+            .flex_col()
+            .rounded(px(10.0))
+            .bg(t.menu)
+            .border_1()
+            .border_color(t.menu_edge)
+            .shadow(t.float())
+            .text_size(px(12.0))
+            .text_color(t.text)
+            .occlude()
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.issue_menu = None;
+                cx.notify();
+            }));
+        for (id, label, text) in [
+            ("issue-copy", "Copy message", issue.title.clone()),
+            (
+                "issue-copy-details",
+                "Copy message and advice",
+                issue.details(),
+            ),
+        ] {
+            menu = menu.child(
+                div()
+                    .id(id)
+                    .h(px(28.0))
+                    .px(px(8.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .rounded(px(6.0))
+                    .cursor_pointer()
+                    .hover(|e| e.bg(t.hover))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                        this.issue_menu = None;
+                        cx.notify();
+                    }))
+                    .child(ico("copy", 14.0, t.muted))
+                    .child(label),
+            );
+        }
+        gpui::deferred(gpui::anchored().position(at).snap_to_window().child(menu))
+            .into_any_element()
     }
 
     /// The detail panel: a fixed frame whose content settles in when the
