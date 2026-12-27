@@ -61,28 +61,36 @@ pub struct Issue {
     pub advice: String,
 }
 
-/// An issue as text to paste into a search engine or an AI: what's wrong,
-/// what to try, and the IDs that identify the hardware. Names the user gave
-/// (a rename, "Sam's AirPods") are swapped for the model, and only IDs that
-/// can't hold a serial or a Bluetooth address are included (AGENTS.md §3).
+/// The device's model, never a name the user gave it (a rename, "Sam's
+/// AirPods").
+fn model(d: &Device) -> &str {
+    if d.bus == Bus::Bluetooth {
+        return &d.search_query;
+    }
+    // A renamed device keeps its own name as "Model".
+    d.extra
+        .iter()
+        .find(|(k, _)| k == "Model")
+        .map_or(&d.name, |(_, v)| v)
+}
+
+/// An issue's message alone, to paste into a search engine, with the
+/// device's model in place of a name the user gave it (AGENTS.md §3).
+pub fn copy_title(issue: &Issue, device: Option<&Device>) -> String {
+    device
+        .and_then(|d| {
+            let rest = issue.title.strip_prefix(d.name.as_str())?;
+            Some(format!("{}{rest}", model(d)))
+        })
+        .unwrap_or_else(|| issue.title.clone())
+}
+
+/// An issue as text to paste into an AI chat: the message, what to try, and
+/// the IDs that identify the hardware. Only IDs that can't hold a serial or
+/// a Bluetooth address are included (AGENTS.md §3).
 pub fn copy_text(issue: &Issue, device: Option<&Device>) -> String {
-    let mut title = issue.title.clone();
-    let mut id = None;
-    if let Some(d) = device {
-        let model = if d.bus == Bus::Bluetooth {
-            &d.search_query
-        } else {
-            // A renamed device keeps its own name as "Model".
-            d.extra
-                .iter()
-                .find(|(k, _)| k == "Model")
-                .map_or(&d.name, |(_, v)| v)
-        };
-        if let Some(rest) = issue.title.strip_prefix(d.name.as_str()) {
-            title = format!("{model}{rest}");
-        }
-        id = d
-            .raw
+    let id = device.and_then(|d| {
+        d.raw
             .iter()
             .find(|(k, v)| {
                 k == "Hardware ID"
@@ -91,9 +99,9 @@ pub fn copy_text(issue: &Issue, device: Option<&Device>) -> String {
                         .any(|bus| v.starts_with(bus))
             })
             .map(|(_, v)| format!("Hardware ID: {v}"))
-            .or_else(|| (d.search_query != *model).then(|| format!("Device: {}", d.search_query)));
-    }
-    let mut out = format!("{title}\n{}", issue.advice);
+            .or_else(|| (d.search_query != model(d)).then(|| format!("Device: {}", d.search_query)))
+    });
+    let mut out = format!("{}\n{}", copy_title(issue, device), issue.advice);
     if let Some(id) = id {
         out.push('\n');
         out.push_str(&id);
@@ -241,6 +249,10 @@ mod tests {
         let mut ssd = Device::new("ssd", "Sam's backup", Kind::Storage, Bus::Usb);
         ssd.extra.push(("Model".into(), "Samsung T7".into()));
         ssd.search_query = "Samsung T7 USB VID_04E8 PID_4001".into();
+        assert_eq!(
+            copy_title(&issue(&ssd), Some(&ssd)),
+            "Samsung T7 runs at 5 of 10 Gbps"
+        );
         assert_eq!(
             copy_text(&issue(&ssd), Some(&ssd)),
             "Samsung T7 runs at 5 of 10 Gbps\nTry a faster port.\nDevice: Samsung T7 USB VID_04E8 PID_4001"

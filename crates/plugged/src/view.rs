@@ -1195,24 +1195,25 @@ fn line_w(text: impl Into<SharedString>, w: f32) -> gpui::Stateful<gpui::Div> {
         (w as u32).hash(&mut h);
         h.finish()
     };
-    let el = div()
-        .id(SharedString::from(format!("line-{id:x}")))
-        .w(px(w))
-        .flex_none()
-        .overflow_hidden()
-        .child(
-            div()
-                .w(px(w))
-                .whitespace_nowrap()
-                .truncate()
-                .child(text.clone()),
-        );
+    let el = cut_w(text.clone(), w).id(SharedString::from(format!("line-{id:x}")));
     // Text that may not fit shows in full on hover (estimated generously:
     // a tooltip on text that just fits does no harm).
     match TIP_THEME.with(|c| c.borrow().clone()) {
         Some(t) if text_w(&text, 13.0, false) > w => el.tooltip(tip(&t, text)),
         _ => el,
     }
+}
+
+/// One line of text cut to `w` px, without a tooltip.
+fn cut_w(text: impl Into<SharedString>, w: f32) -> gpui::Div {
+    let w = w.max(8.0);
+    div().w(px(w)).flex_none().overflow_hidden().child(
+        div()
+            .w(px(w))
+            .whitespace_nowrap()
+            .truncate()
+            .child(text.into()),
+    )
 }
 
 thread_local! {
@@ -3633,6 +3634,14 @@ impl Main {
             .filter(|_| self.narrowed())
             .map(|s| self.filtered_snapshot(s));
         let text_room = self.list_w - 28.0 - 16.0 - 34.0 - 80.0 - 10.0;
+        // While the right-click menu is open, no tooltips: they'd cover it.
+        let cell = |text: &str, w: f32| {
+            if self.issue_menu.is_some() {
+                cut_w(text.to_string(), w)
+            } else {
+                div().flex_none().child(line_w(text.to_string(), w))
+            }
+        };
         let mut any = false;
         for (i, issue) in self.issues.iter().enumerate().filter(|(_, issue)| {
             shown
@@ -3674,10 +3683,10 @@ impl Main {
                         }),
                     )
                     .child(ico(issue.kind.icon(), 14.0, fg))
-                    .child(line_w(issue.title.clone(), text_room * 0.45))
+                    .child(cell(&issue.title, text_room * 0.45))
                     // What to try, beside the title (SPECIFICATION.md F04).
                     .child(
-                        line_w(issue.advice.clone(), text_room * 0.55)
+                        cell(&issue.advice, text_room * 0.55)
                             .text_size(px(11.5))
                             .text_color(t.muted),
                     )
@@ -3704,8 +3713,8 @@ impl Main {
         list.into_any_element()
     }
 
-    /// Right-click on an issue: copy its message, ready to paste into a
-    /// search engine or an AI.
+    /// An issue's right-click menu: copy its message, alone (to search for)
+    /// or with what to try and the hardware ID (for an AI chat).
     fn issue_menu(
         &self,
         t: &Theme,
@@ -3713,10 +3722,9 @@ impl Main {
         issue: &Issue,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let issue = issue.clone();
-        let menu = div()
+        let mut menu = div()
             .id("issue-menu")
-            .w(px(180.0))
+            .w(px(200.0))
             .p(px(4.0))
             .flex()
             .flex_col()
@@ -3729,10 +3737,23 @@ impl Main {
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.issue_menu = None;
                 cx.notify();
-            }))
-            .child(
+            }));
+        let device = self.snap.as_ref().and_then(|s| s.device(&issue.device));
+        for (id, label, text) in [
+            (
+                "issue-copy",
+                "Copy message",
+                plugged_core::issues::copy_title(issue, device),
+            ),
+            (
+                "issue-copy-advice",
+                "Copy message and advice",
+                plugged_core::issues::copy_text(issue, device),
+            ),
+        ] {
+            menu = menu.child(
                 div()
-                    .id("issue-copy")
+                    .id(id)
                     .h(px(28.0))
                     .px(px(8.0))
                     .flex()
@@ -3742,15 +3763,14 @@ impl Main {
                     .cursor_pointer()
                     .hover(|e| e.bg(t.hover))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        let device = this.snap.as_ref().and_then(|s| s.device(&issue.device));
-                        let text = plugged_core::issues::copy_text(&issue, device);
-                        cx.write_to_clipboard(ClipboardItem::new_string(text));
+                        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                         this.issue_menu = None;
                         cx.notify();
                     }))
                     .child(ico("copy", 16.0, t.muted))
-                    .child("Copy message"),
+                    .child(label),
             );
+        }
         gpui::deferred(gpui::anchored().position(at).snap_to_window().child(menu))
             .with_priority(1)
             .into_any_element()
