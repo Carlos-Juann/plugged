@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Portable Windows
+
+# Builds only the Windows x64 portable version and keeps it as a workflow
+# artifact. It doesn't create releases or tags.
+on:
+  push:
+    branches: [portable-windows]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: portable
+      - name: Build
+        run: python tools/build_release.py
+      - name: Package
+        id: pkg
+        shell: bash
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          python tools/package.py "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          sha256sum "dist/Plugged_${VERSION}_x64_portable.zip"
+      # The folder, not the zip: GitHub zips artifacts itself, so the
+      # download is the portable version with no zip inside a zip.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Plugged_${{ steps.pkg.outputs.version }}_x64_portable
+          path: dist/Plugged
+          if-no-files-found: error
