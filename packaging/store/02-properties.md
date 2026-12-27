@@ -37,7 +37,7 @@ Leave unticked:
 | | Minimum | Recommended |
 |---|---|---|
 | OS | Windows 10 version 1809 (build 17763) or later, 64-bit | Windows 11 |
-| Architecture | x64 (Windows on Arm runs it through emulation) | x64 |
+| Architecture | x64, Arm64 | x64, Arm64 |
 | DirectX | DirectX 11 | DirectX 11 or later |
 | Keyboard / mouse | Either | — |
 

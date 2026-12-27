@@ -6,7 +6,7 @@ How each download is made. `.github/workflows/release.yml` runs all of it on a `
 |---|---|---|
 | Windows installer `Plugged_<v>_x64_setup.exe` | Inno Setup 6 | `windows/plugged.iss` (all users, Program Files; moves earlier AppData installs over; optional `plugged` command on the system PATH) |
 | Windows portable `Plugged_<v>_x64_portable.zip` | `tools/package.py` | `plugged.exe` + `bin/plugged.exe` (the console command) |
-| Microsoft Store `Plugged_<v>_x64.msix` (workflow artifact `plugged-msstore`, not a release download) | `tools/package_msix.py` (makepri, makeappx) | `windows/msix/AppxManifest.xml`; tiles drawn from `assets/brand/png/plugged-1024.png`; unsigned, the Store signs it |
+| Microsoft Store `Plugged_<v>_x64.msix`, `Plugged_<v>_arm64.msix` (workflow artifacts `plugged-msstore`, `plugged-msstore-arm64`, not release downloads) | `tools/package_msix.py` (makepri, makeappx) | `windows/msix/AppxManifest.xml`; tiles drawn from `assets/brand/png/plugged-1024.png`; unsigned, the Store signs it |
 | macOS `Plugged_<v>_<arch>.dmg` (aarch64, x86_64) | `tools/package.py` | `macos/Info.plist`, `macos/Plugged.icns`; ad-hoc signed, not notarised |
 | Homebrew cask | the tap's Update workflow | `homebrew/plugged.rb`, written to `Casks/plugged.rb` in `TriptoAfsin/homebrew-tap` with the version and checksums |
 | Scoop manifest | the bucket's Update workflow | `scoop/plugged.json` (the portable zip), written to `bucket/plugged.json` in `TriptoAfsin/scoop-bucket` with the version, URL and checksum |
@@ -26,7 +26,7 @@ All platform icons come from `assets/brand/`: `bash tools/screenshots.sh` render
 
 ## Microsoft Store
 
-`tools/package_msix.py` (adapted from Kitab Reader's) lays out `dist/msix/` from the release build, draws the tile and Store icons, writes `resources.pri` with makepri and packs `dist/Plugged_<v>_<arch>.msix` with makeappx (both from the Windows SDK; the icons need Pillow). The manifest's version is the release's with a fourth `.0`, which the Store keeps for itself. The package is unsigned: Partner Center signs it after certification, so it's kept as the Release run's `plugged-msstore` artifact and uploaded by hand. A failure there never holds up the GitHub downloads (`continue-on-error`).
+`tools/package_msix.py` (adapted from Kitab Reader's) lays out `dist/msix/` from the release build, draws the tile and Store icons, writes `resources.pri` with makepri and packs `dist/Plugged_<v>_<arch>.msix` with makeappx (both from the Windows SDK; the icons need Pillow). The manifest's version is the release's with a fourth `.0`, which the Store keeps for itself. The package is unsigned: Partner Center signs it after certification, so the x64 and Arm64 ones are kept as the Release run's `plugged-msstore` and `plugged-msstore-arm64` artifacts and uploaded by hand. A failure there never holds up the GitHub downloads (`continue-on-error`).
 
 - The Identity `Name`, `Publisher` and `PublisherDisplayName` in `windows/msix/AppxManifest.xml` must match what Partner Center reserved for the product (Product management › Product identity).
 - `runFullTrust` is the only capability. Plugged reads devices through CfgMgr32, USB hub "get information" IOCTLs and SMBIOS, all without administrator rights, and never elevates (AGENTS.md §1). Don't add capabilities.

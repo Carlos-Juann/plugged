@@ -1,0 +1,26 @@
+# Update 0.9.4
+
+The Store has 0.9.0 (x64 only). This update brings 0.9.1 to 0.9.4 and the first native package for Windows on Arm.
+
+## Packages
+
+Remove `Plugged_0.9.0_x64.msix` and upload both (version `0.9.4.0`):
+
+- `Plugged_0.9.4_x64.msix` (Release run's `plugged-msstore` artifact)
+- `Plugged_0.9.4_arm64.msix` (`plugged-msstore-arm64` artifact)
+
+## What's new in this version
+
+```
+• Runs natively on Windows on Arm PCs, without emulation
+• Right-click an issue to copy it: the message alone for a search engine, or with the advice and hardware ID for an AI chat. Names you gave your devices and serial numbers are left out
+• Fixed: on some motherboards, DDR3 and DDR4 memory running at its full speed was shown as running at half of it
+```
+
+## Notes for certification
+
+Paste [06-certification-notes.md](06-certification-notes.md) with this as its first line:
+
+```
+New in this submission: a native Arm64 package next to the x64 one. Same app, same source, same single capability (runFullTrust).
+```

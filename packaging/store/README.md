@@ -7,7 +7,7 @@ Everything needed to fill in the Partner Center submission for **Plugged**, mode
 | Pricing and availability | [01-pricing-and-availability.md](01-pricing-and-availability.md) |
 | Properties | [02-properties.md](02-properties.md) |
 | Age ratings | [03-age-ratings.md](03-age-ratings.md) |
-| Packages | [04-packages.md](04-packages.md) → `Plugged_<version>_x64.msix` from the Release workflow |
+| Packages | [04-packages.md](04-packages.md) → `Plugged_<version>_x64.msix` and `Plugged_<version>_arm64.msix` from the Release workflow |
 | Store listings (English) | [05-store-listing.md](05-store-listing.md) + `screenshots/` + `logos/` |
 | Submission options | [06-certification-notes.md](06-certification-notes.md) |
 
@@ -20,7 +20,7 @@ logos/          poster-art, box-art, app-icon, app-tile    optional Store logos
 screenshots/    (not made yet) 2560×1440 framed captures   upload under Store listings → Screenshots (Desktop)
 ```
 
-Both come from `python tools/store_images.py` (logos) and `python tools/store_images.py --screenshots` (screenshots). The packages aren't kept here: take them from the Release workflow's `plugged-msstore` artifact.
+Both come from `python tools/store_images.py` (logos) and `python tools/store_images.py --screenshots` (screenshots). The packages aren't kept here: take them from the Release workflow's `plugged-msstore` and `plugged-msstore-arm64` artifacts.
 
 ## Before the first submission
 
