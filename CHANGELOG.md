@@ -4,6 +4,8 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-27
+
 ### Changed
 - **Copying an issue** (issue #3) now has two choices: **Copy message** copies just the sentence, for a search engine; **Copy message and advice** adds what to try and the hardware ID, for an AI chat.
 
