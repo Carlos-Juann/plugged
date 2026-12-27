@@ -172,6 +172,37 @@ jobs:
               -H "Content-Type: application/octet-stream" --input "$f" --jq .name
           done
 
+  # The Microsoft Store package for Windows on Arm, built and packed on an Arm
+  # runner. Store only: the GitHub downloads for Windows stay x64, and the
+  # release never waits on this job.
+  store-arm64:
+    if: always()
+    needs: create-release
+    continue-on-error: true
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: release
+      - name: Build
+        run: python tools/build_release.py
+      - name: Store package
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then VERSION=${GITHUB_REF_NAME#v}; else VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)-dev; fi
+          python -m pip install --quiet pillow
+          python tools/package_msix.py "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugged-msstore-arm64
+          path: dist/*_arm64.msix
+          if-no-files-found: error
+
   # A .flatpak bundle, built from source and offline in Flathub's own
   # builder image, the way Flathub builds it.
   flatpak:

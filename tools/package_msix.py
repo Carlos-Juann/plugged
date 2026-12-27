@@ -17,9 +17,9 @@ Adapted from Kitab Reader's tools/package_msix.py.
 Run after tools/build_release.py: python tools/package_msix.py <version>
 """
 import pathlib
-import platform
 import re
 import shutil
+import struct
 import subprocess
 import sys
 
@@ -55,7 +55,14 @@ def msix_version(v: str) -> str:
 
 
 def arch() -> str:
-    return "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
+    """The architecture plugged.exe was built for, from its PE header (not
+    this machine's: an x64 Python also runs on Windows on Arm)."""
+    data = (REL / "plugged.exe").read_bytes()[:4096]
+    machine = struct.unpack_from("<H", data, struct.unpack_from("<I", data, 0x3C)[0] + 4)[0]
+    names = {0x8664: "x64", 0xAA64: "arm64"}
+    if machine not in names:
+        sys.exit(f"plugged.exe is for an unknown architecture ({machine:#x})")
+    return names[machine]
 
 
 # ── images ──────────────────────────────────────────────────────────────
