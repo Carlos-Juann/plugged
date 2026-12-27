@@ -185,6 +185,18 @@ fn vid_pid(hardware_ids: &[String]) -> (Option<u16>, Option<u16>) {
     )
 }
 
+/// Whether a USB device's first interface is a mouse and not a keyboard.
+/// Gaming mice add keyboard interfaces for their macro buttons, often more
+/// than one, so counting alone calls them keyboards.
+fn first_interface_is_mouse(nodes: &[&Node]) -> bool {
+    let first = |c: &str| {
+        nodes
+            .iter()
+            .any(|n| n.class_is(c) && n.id.to_uppercase().contains("&MI_00"))
+    };
+    first("Mouse") && !first("Keyboard")
+}
+
 /// What a group of nodes (one physical device) is.
 fn classify(nodes: &[&Node], name: &str) -> Kind {
     let has = |c: &str| nodes.iter().any(|n| n.class_is(c));
@@ -226,9 +238,9 @@ fn classify(nodes: &[&Node], name: &str) -> Kind {
             Kind::Keyboard
         } else if says(&["mouse", "mice", "trackball"]) {
             Kind::Mouse
-        } else if keyboards > mice {
+        } else if keyboards > mice && !first_interface_is_mouse(nodes) {
             Kind::Keyboard
-        } else if mice > keyboards {
+        } else if mice != keyboards {
             Kind::Mouse
         } else {
             Kind::Receiver
@@ -1054,4 +1066,41 @@ pub fn watch(callback: Callback) -> Option<Watch> {
         handle,
         _callback: callback,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kind(name: &str, nodes: &[(&str, &str)]) -> Kind {
+        let nodes: Vec<Node> = nodes
+            .iter()
+            .map(|(class, id)| Node {
+                id: id.to_string(),
+                class: class.to_string(),
+                enumerator: "HID".into(),
+                ..Default::default()
+            })
+            .collect();
+        classify(&nodes.iter().collect::<Vec<_>>(), name)
+    }
+
+    /// Device trees from a real machine.
+    #[test]
+    fn gaming_mouse_with_keyboard_interfaces() {
+        let mouse = [
+            ("Mouse", r"HID\VID_1532&PID_006E&MI_00\8&0&0&0000"),
+            ("Keyboard", r"HID\VID_1532&PID_006E&MI_01&COL01\8&0&0&0000"),
+            ("Keyboard", r"HID\VID_1532&PID_006E&MI_02\8&0&0&0000"),
+        ];
+        assert_eq!(kind("Razer DeathAdder Essential", &mouse), Kind::Mouse);
+        let keyboard = [
+            ("Keyboard", r"HID\VID_0C45&PID_800A&MI_00\8&0&0&0000"),
+            ("Keyboard", r"HID\VID_0C45&PID_800A&MI_01&COL03\8&0&0&0002"),
+            ("Mouse", r"HID\VID_0C45&PID_800A&MI_01&COL04\8&0&0&0003"),
+        ];
+        assert_eq!(kind("AULA F108Pro", &keyboard), Kind::Keyboard);
+        // One of each stays a receiver.
+        assert_eq!(kind("USB Device", &keyboard[1..]), Kind::Receiver);
+    }
 }
