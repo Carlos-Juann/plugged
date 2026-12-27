@@ -1,13 +1,13 @@
-# Update 0.9.4
+# Update 0.9.5
 
-The Store has 0.9.0 (x64 only). This update brings 0.9.1 to 0.9.4 and the first native package for Windows on Arm.
+The Store has 0.9.0 (x64 only). This update brings 0.9.1 to 0.9.5 and the first native package for Windows on Arm.
 
 ## Packages
 
-Remove `Plugged_0.9.0_x64.msix` and upload both (version `0.9.4.0`):
+Remove `Plugged_0.9.0_x64.msix` and upload both (version `0.9.5.0`). If a 0.9.4 package is already there, replace it too:
 
-- `Plugged_0.9.4_x64.msix` (Release run's `plugged-msstore` artifact)
-- `Plugged_0.9.4_arm64.msix` (`plugged-msstore-arm64` artifact)
+- `Plugged_0.9.5_x64.msix` (Release run's `plugged-msstore` artifact)
+- `Plugged_0.9.5_arm64.msix` (`plugged-msstore-arm64` artifact)
 
 ## What's new in this version
 
@@ -15,6 +15,8 @@ Remove `Plugged_0.9.0_x64.msix` and upload both (version `0.9.4.0`):
 • Runs natively on Windows on Arm PCs, without emulation
 • Right-click an issue to copy it: the message alone for a search engine, or with the advice and hardware ID for an AI chat. Names you gave your devices and serial numbers are left out
 • Fixed: on some motherboards, DDR3 and DDR4 memory running at its full speed was shown as running at half of it
+• Fixed: 2.5 Gbps network adapters could be said to do 5 Gbps
+• Fixed: some gaming mice were listed as keyboards
 ```
 
 ## Notes for certification
