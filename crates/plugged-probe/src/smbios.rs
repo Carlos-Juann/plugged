@@ -53,6 +53,29 @@ fn memory_type(code: u8) -> &'static str {
     }
 }
 
+/// The configured speed in MT/s. SMBIOS up to 3.0 gave this field in MHz,
+/// so some boards report the clock, half the transfer rate: DDR4-2133 shows
+/// as rated 2133, configured 1067 (DSP0134 §7.18.4). It's doubled only when
+/// it is half the rated speed and slower than the generation can run at,
+/// so a real half-speed setting (DDR4-3200 at 1600) is still reported.
+fn configured_speed(kind: &str, rated: u32, configured: u32) -> u32 {
+    // The slowest data rate with the DLL on, 2 / the longest tCK(avg) in
+    // the speed bin tables. DDR5 and LPDDR5 came to SMBIOS after the field
+    // changed to MT/s, and LPDDR runs at low clocks by design.
+    let slowest = match kind {
+        "DDR3" => 606,  // 3.3 ns (DDR3 datasheets)
+        "DDR4" => 1250, // 1.6 ns (JESD79-4)
+        _ => return configured,
+    };
+    let doubled = configured.saturating_mul(2);
+    if configured > 0 && configured < slowest && doubled.abs_diff(rated) <= 1 {
+        // 1067 is 1066.67 rounded: the rated speed is the exact one.
+        rated
+    } else {
+        configured
+    }
+}
+
 fn form_factor(code: u8) -> &'static str {
     match code {
         0x09 => "DIMM",
@@ -176,13 +199,15 @@ pub fn parse(table: &[u8]) -> Memory {
                         }
                     };
                     let part = junk(s(0x1A));
+                    let kind = memory_type(f.get(0x12).copied().unwrap_or(0));
+                    let rated_mts = speed(0x15, 0x54);
                     out.modules.push(Module {
                         slot: s(0x10),
                         bank: s(0x11),
                         size_mb,
-                        kind: memory_type(f.get(0x12).copied().unwrap_or(0)),
-                        rated_mts: speed(0x15, 0x54),
-                        configured_mts: speed(0x20, 0x58),
+                        kind,
+                        rated_mts,
+                        configured_mts: configured_speed(kind, rated_mts, speed(0x20, 0x58)),
                         manufacturer: maker(&junk(s(0x17)), &part),
                         part,
                         form: form_factor(f.get(0x0E).copied().unwrap_or(0)),
@@ -394,6 +419,63 @@ mod tests {
         assert_eq!((m.cpu.cores, m.cpu.threads), (12, 24));
         assert_eq!((m.cpu.base_mhz, m.cpu.max_mhz), (4400, 5650));
         assert_eq!((m.cpu.l1_kb, m.cpu.l2_kb, m.cpu.l3_kb), (960, 12288, 65536));
+    }
+
+    /// The memory device a table with one module of these speeds gives.
+    fn module_device(code: u8, rated: u16, configured: u16) -> plugged_core::Device {
+        let mut t = structure(
+            17,
+            0x28,
+            0,
+            &[
+                (0x0C, &16384u16.to_le_bytes()),
+                (0x10, &[1]),
+                (0x12, &[code]),
+                (0x15, &rated.to_le_bytes()),
+                (0x1A, &[2]),
+                (0x20, &configured.to_le_bytes()),
+            ],
+            b"DIMM_B2\0CMK32GX4\0\0",
+        );
+        t.extend_from_slice(&[127, 4, 0, 0, 0, 0]);
+        let mut snap = plugged_core::Snapshot::default();
+        crate::common::add_memory(&mut snap, &parse(&t));
+        snap.devices.remove(0)
+    }
+
+    /// ASUS PRIME X370-PRO with DDR4-2133: the firmware gives the clock.
+    #[test]
+    fn a_clock_in_mhz_is_not_a_slow_module() {
+        let d = module_device(0x1A, 2133, 1067);
+        assert_eq!(d.running, Some(plugged_core::Speed::Ram { mts: 2133 }));
+        assert_eq!(d.running, d.capable);
+        assert!(!d.is_slow());
+        let notes = plugged_core::notes(&d);
+        assert!(notes[0].contains("base speed of DDR4"), "{notes:?}");
+    }
+
+    #[test]
+    fn real_underclocking_is_still_slow() {
+        let d = module_device(0x1A, 3200, 2133);
+        assert_eq!(d.running, Some(plugged_core::Speed::Ram { mts: 2133 }));
+        assert!(d.is_slow());
+        // Half the rated speed, but one DDR4 can run at.
+        assert!(module_device(0x1A, 3200, 1600).is_slow());
+    }
+
+    #[test]
+    fn configured_speed_only_doubles_a_clock() {
+        // Rounded down or up.
+        assert_eq!(configured_speed("DDR4", 2133, 1066), 2133);
+        assert_eq!(configured_speed("DDR4", 2400, 1200), 2400);
+        assert_eq!(configured_speed("DDR3", 1066, 533), 1066);
+        // Possible data rates, not half, not reported, other generations.
+        assert_eq!(configured_speed("DDR4", 2666, 1333), 1333);
+        assert_eq!(configured_speed("DDR3", 1600, 800), 800);
+        assert_eq!(configured_speed("DDR4", 3200, 1200), 1200);
+        assert_eq!(configured_speed("DDR4", 0, 0), 0);
+        assert_eq!(configured_speed("DDR5", 4800, 6000), 6000);
+        assert_eq!(configured_speed("LPDDR4", 2133, 1067), 1067);
     }
 
     #[test]

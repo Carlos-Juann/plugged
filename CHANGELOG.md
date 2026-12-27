@@ -4,6 +4,9 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Fixed
+- **Memory wrongly shown as running below its rated speed** on boards whose firmware reports the memory clock in MHz instead of the transfer rate (DDR4-2133 showed as running at 1067 MT/s). Plugged now shows the real speed, and the note about the base speed and memory profiles appears where it applies. Memory that really runs slower is still reported.
+
 ## [0.9.3] - 2026-12-26
 
 ### Added
