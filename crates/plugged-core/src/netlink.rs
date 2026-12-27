@@ -113,12 +113,13 @@ pub fn expected_mbps(name: &str) -> (u64, bool) {
         ("x550", 10_000),
         ("aqc107", 10_000),
         ("aqc113", 10_000),
-        ("5gbe", 5_000),
-        ("5gigabit", 5_000),
-        ("aqc111", 5_000),
+        // Before "5gbe", which "2.5gbe" contains.
         ("2.5gbe", 2_500),
         ("2.5gigabit", 2_500),
         ("2.5g", 2_500),
+        ("5gbe", 5_000),
+        ("5gigabit", 5_000),
+        ("aqc111", 5_000),
         ("i225", 2_500),
         ("i226", 2_500),
         ("rtl8125", 2_500),
@@ -274,5 +275,23 @@ mod tests {
         assert_eq!(issues(&nic("Wi-Fi", w))[0].severity, Severity::Info);
         assert_eq!(expected_mbps("Aquantia AQC107 10GbE").0, 10_000);
         assert_eq!(NetLink::speed_text(2500), "2.5 Gbps");
+    }
+
+    #[test]
+    fn two_and_a_half_gigabit_is_not_five() {
+        for name in [
+            "Realtek PCIe 2.5GbE Family Controller",
+            "Realtek Gaming 2.5GbE Family Controller",
+            "USB 2.5 Gigabit Ethernet",
+        ] {
+            assert_eq!(expected_mbps(name), (2_500, true), "{name}");
+        }
+        assert_eq!(
+            expected_mbps("Realtek PCIe 5GbE Family Controller").0,
+            5_000
+        );
+        assert_eq!(expected_mbps("Mellanox ConnectX-4 Lx 25GbE").0, 25_000);
+        let link = wired(2_500);
+        assert!(issues(&nic("Realtek PCIe 2.5GbE Family Controller", link)).is_empty());
     }
 }
