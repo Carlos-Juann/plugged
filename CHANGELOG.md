@@ -4,6 +4,8 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-27
+
 ### Fixed
 - **2.5 Gbps network adapters** with "2.5GbE" in their name were said to do 5 Gbps, and got a note about a slow link even when running at their full 2.5 Gbps.
 - Windows: gaming mice that also have keyboard interfaces for macro buttons (Razer DeathAdder Essential) were listed as keyboards.
